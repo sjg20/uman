@@ -539,6 +539,10 @@ def run_command(args):  # pylint: disable=R0911
         from uman_pkg import cmdgit
         return cmdgit.run(args)
 
+    if args.cmd == 'leftover':
+        from uman_pkg import leftover
+        return leftover.run(args)
+
     if args.cmd == 'pytest':
         from uman_pkg.cmdpy import do_pytest
         return do_pytest(args)

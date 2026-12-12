@@ -51,7 +51,8 @@ def run_uman():
             [ftest.TestUmanCmdline, ftest.TestBuildSubcommand,
              ftest.TestUmanCIVars, ftest.TestUmanCI,
              ftest.TestUmanControl, ftest.TestGitLabParser,
-             ftest.TestUmanMergeRequest, ftest.TestSettings,
+             ftest.TestUmanMergeRequest, ftest.TestLeftover,
+             ftest.TestSettings,
              ftest.TestCcSubcommand, ftest.TestSetupSubcommand,
              ftest.TestMain])
         sys.exit(0 if result.wasSuccessful() else 1)

@@ -25,7 +25,8 @@ from u_boot_pylib import tout
 import gitlab
 
 from uman_pkg import (build, cc, cmdconfig, cmddocker, cmdgit, cmdline, cmdpy,
-                      cmdtest, control, gitlab_parser, settings, setup, util)
+                      cmdtest, control, gitlab_parser, leftover, settings, setup,
+                      util)
 
 # Capture stdout and stderr for silent command execution
 CAPTURE = {'capture': True, 'capture_stderr': True}
@@ -4837,6 +4838,130 @@ class TestUmanCancel(TestBase):
         self.assertFalse(err.getvalue())
         self.assertNotIn('git push', out.getvalue())
         self.assertIn('Cancelled pipeline 4', out.getvalue())
+
+
+class TestLeftover(TestBase):
+    """Test the leftover subcommand"""
+
+    def setUp(self):
+        super().setUp()
+        tout.init(tout.NOTICE)
+        self.orig_dir = os.getcwd()
+        os.chdir(self.test_dir)
+        self.git('init', '-b', 'main')
+        self.git('config', 'user.email', 'test@test.com')
+        self.git('config', 'user.name', 'Test User')
+        self.commit('base.c', 'int base;\n', 'Initial commit')
+
+    def tearDown(self):
+        os.chdir(self.orig_dir)
+        super().tearDown()
+
+    @staticmethod
+    def git(*args, when=None):
+        """Run git, optionally setting the commit time
+
+        Args:
+            args (list of str): Arguments to git
+            when (str): Commit time, e.g. '2026-01-02T03:04:05', or None
+        """
+        env = dict(os.environ)
+        if when:
+            env.update(GIT_COMMITTER_DATE=when, GIT_AUTHOR_DATE=when)
+        return command.output('git', *args, env=env)
+
+    def commit(self, fname, data, subject, when=None):
+        """Write a file and commit it
+
+        Args:
+            fname (str): File to write
+            data (str): Contents of the file
+            subject (str): Commit subject
+            when (str): Commit time, or None for now
+        """
+        tools.write_file(fname, data, binary=False)
+        self.git('add', fname)
+        self.git('commit', '-m', subject, when=when)
+
+    def run_leftover(self, *argv):
+        """Run the leftover command against ci/master, without MRs
+
+        Args:
+            argv (list of str): Extra arguments
+
+        Returns:
+            tuple: (stdout, stderr) from the command
+        """
+        self.git('update-ref', 'refs/remotes/ci/master', 'main')
+        args = cmdline.parse_args(['leftover', '-r', 'ci', '-M'] +
+                                  list(argv))
+        with terminal.capture() as (out, err):
+            self.assertEqual(0, leftover.run(args))
+        return out.getvalue(), err.getvalue()
+
+    def test_noise(self):
+        """Test spotting commits which are not meant to land"""
+        self.assertTrue(leftover.is_noise('configs: Resync with savedefconfig'))
+        self.assertTrue(leftover.is_noise('WIP: dm: Try something'))
+        self.assertTrue(leftover.is_noise('fixup! dm: Add a thing'))
+        self.assertTrue(leftover.is_noise('TEST ONLY: rock2: Build it'))
+        self.assertFalse(leftover.is_noise('dm: Add a wipe function'))
+
+    def test_variant(self):
+        """Test spotting a branch which is a copy of another"""
+        self.assertTrue(leftover.is_variant('dtsa-v3', 'dtsa'))
+        self.assertTrue(leftover.is_variant('dtsa', 'dtsa-pre-gru'))
+        self.assertTrue(leftover.is_variant('gem-vida', 'vida'))
+        self.assertTrue(leftover.is_variant('mz33-old', 'mz33-backup-0928'))
+        self.assertFalse(leftover.is_variant('vid', 'vida'))
+        self.assertFalse(leftover.is_variant('mz33-old', 'mz34-old'))
+
+    def test_nothing(self):
+        """Test a branch whose work all reached master"""
+        self.git('checkout', '-b', 'done')
+        self.commit('done.c', 'int done_value;\n', 'done: Add it')
+        self.git('checkout', 'main')
+        self.git('merge', '--ff-only', 'done')
+        tip = self.git('log', '-1', '--format=%h %cd', '--date=short').strip()
+        out, err = self.run_leftover()
+        self.assertEqual(f'Checking against ci/master ({tip})\n'
+                         'No local work missing from ci/master\n', out)
+        self.assertFalse(err)
+
+    def test_leftover(self):
+        """Test finding commits whose code did not reach master"""
+        # Landed under a different subject, so only the code matches
+        self.git('checkout', '-b', 'lost')
+        self.commit('lost.c', 'int lost_value;\n', 'lost: Add a value')
+        self.git('checkout', 'main')
+        self.commit('lost.c', 'int lost_value;\n', 'lost: Provide a value')
+
+        # Only the last of these is missing
+        self.git('checkout', 'lost')
+        self.commit('lost.c', 'int lost_value;\nint lost_other;\n',
+                    'WIP: lost: Try another value')
+        self.commit('more.c', 'int more_value;\n', 'lost: Add more')
+        when = self.git('log', '-1', '--format=%cd', '--date=short').strip()
+
+        # An older copy of the branch is ignored
+        self.git('checkout', '-b', 'lost-pre', 'main')
+        self.commit('pre.c', 'int pre_value;\n', 'lost: Add an early version',
+                    when='2020-01-01T00:00:00')
+        self.git('checkout', 'main')
+        tip = self.git('log', '-1', '--format=%h %cd', '--date=short').strip()
+
+        out, err = self.run_leftover('-d', '10000')
+        sha = self.git('rev-parse', '--short=11', 'lost').strip()
+        self.assertEqual(
+            f'Checking against ci/master ({tip})\n'
+            f'lost  {when}\n'
+            f'   {when} {sha} lost: Add more\n'
+            '\n'
+            '1 commit(s) in 1 branch(es) missing from ci/master; checked 3 '
+            'branch(es)\n'
+            'Skipped 1 branch(es) superseded by a newer variant (-v to list)\n',
+            out)
+        self.assertFalse(err)
 
 
 class TestSettings(TestBase):
