@@ -40,6 +40,9 @@ Subcommands
 ``git`` (alias: ``g``)
     Git rebase helpers for interactive rebasing
 
+``leftover`` (alias: ``lo``)
+    Find local work which never reached the CI remote's master branch
+
 ``pytest`` (alias: ``py``)
     Run U-Boot's test.py framework with automatic environment setup
 
@@ -1026,6 +1029,65 @@ for interactive comparison instead of copying.
 - ``-s, --sync``: Resync defconfig from .config
 - Plus common build options (``-a``, ``--force-reconfig``, ``-F``, ``-j``,
   ``-L``, ``-o``, ``-T``, ``--no-trace-early``); use with ``-b``
+
+Leftover Subcommand
+-------------------
+
+After a batch of merge requests is merged, a local branch can still hold
+commits which never reached master: ones made after its MR merged, or a
+branch which was never pushed. The ``leftover`` command (alias ``lo``) looks
+through recent local branches and lists those commits::
+
+    # Check branches committed to in the last 30 days
+    uman leftover
+
+    # Check branches between 30 and 90 days old
+    uman lo -d 90 -o 30
+
+    # Check particular branches, showing why each commit counts as landed
+    uman -v lo -b wasmb -b fsfix
+
+It checks the code rather than the subject, since many commits land under a
+different title or are reworked during review. A commit counts as landed if:
+
+- master has a commit with the same patch ID
+- its patch reverse-applies to master
+- 90% of the lines it adds are in master, or 50% where master has a commit
+  with the same or a very similar subject
+
+Some commits and branches are left out:
+
+- commits not meant to land, such as ``configs: Resync with savedefconfig``,
+  ``WIP``, ``fixup!`` and ``TEST ONLY``
+- commits in the branch's open merge request, or in one which merged after
+  master was last fetched
+- commits whose subject is in a newer branch
+- a branch which a newer variant supersedes, judging by the names, e.g.
+  ``dtsa-v3`` and ``dtsa-pre-gru`` for ``dtsa``, ``mz33-old`` for
+  ``mz33-backup-0928``
+- a branch with more commits than ``-m`` beyond master, which is likely not
+  based on it at all
+
+For each commit it shows notes to help decide what to do, such as how much of
+its code is in master, or a master commit with a similar subject. Merge
+requests are read from GitLab's API without a token. The command is
+read-only: it does not fetch, so fetch the CI remote first for an up-to-date
+result.
+
+**Options**:
+
+- ``-b, --branch BRANCH``: Check this branch, whatever its age (can use
+  multiple times)
+- ``-d, --days DAYS``: Check branches committed to in the last DAYS days
+  (default 30)
+- ``-m, --max-commits N``: Skip branches with more than N commits beyond
+  master (default 200)
+- ``-M, --no-mr``: Do not look up merge requests
+- ``-o, --older DAYS``: Skip branches committed to in the last DAYS days
+- ``-r, --remote REMOTE``: CI remote (default: ``ci_remote`` setting or
+  ``ci``)
+- ``-t, --target BRANCH``: Branch on the remote to check against (default
+  ``master``)
 
 Build Subcommand
 ----------------

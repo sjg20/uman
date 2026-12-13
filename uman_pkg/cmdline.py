@@ -44,6 +44,7 @@ ALIASES = {
     'config': ['cfg'],
     'docker': ['d'],
     'git': ['g'],
+    'leftover': ['lo'],
     'selftest': ['st'],
     'pytest': ['py'],
     'build': ['b'],
@@ -532,6 +533,33 @@ def add_git_subparser(subparsers):
     return git
 
 
+def add_leftover_subparser(subparsers):
+    """Add the 'leftover' subparser"""
+    lo = subparsers.add_parser(
+        'leftover', aliases=ALIASES['leftover'],
+        help='Find local work which never reached the CI master branch')
+    lo.add_argument('-b', '--branch', action='append', metavar='BRANCH',
+                    help='Check this branch, whatever its age (can use '
+                    'multiple times)')
+    lo.add_argument('-d', '--days', type=int, default=30, metavar='DAYS',
+                    help='Check branches committed to in the last DAYS days '
+                    '(default: 30)')
+    lo.add_argument('-m', '--max-commits', type=int, default=200,
+                    metavar='N',
+                    help='Skip branches with more than N commits beyond '
+                    'master, since they are not based on it (default: 200)')
+    lo.add_argument('-M', '--no-mr', action='store_true',
+                    help='Do not look up merge requests')
+    lo.add_argument('-o', '--older', type=int, default=0, metavar='DAYS',
+                    help='Skip branches committed to in the last DAYS days')
+    lo.add_argument('-r', '--remote', metavar='REMOTE', default=None,
+                    help="CI remote (default: ci_remote setting or 'ci')")
+    lo.add_argument('-t', '--target', default='master', metavar='BRANCH',
+                    help="Branch on the remote to check against (default: "
+                    "'master')")
+    return lo
+
+
 def add_config_subparser(subparsers):
     """Add the 'config' subparser"""
     cfg = subparsers.add_parser(
@@ -585,6 +613,7 @@ def setup_parser():
     add_config_subparser(subparsers)
     add_docker_subparser(subparsers)
     add_git_subparser(subparsers)
+    add_leftover_subparser(subparsers)
     add_selftest_subparser(subparsers)
     add_pytest_subparser(subparsers)
     add_setup_subparser(subparsers)
